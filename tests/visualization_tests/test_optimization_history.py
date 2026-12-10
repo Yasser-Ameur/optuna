@@ -11,6 +11,7 @@ from optuna import TrialPruned
 from optuna.study import create_study
 from optuna.testing.objectives import fail_objective
 from optuna.testing.objectives import pruned_objective
+from optuna.trial import create_trial
 from optuna.trial import Trial
 from optuna.visualization._optimization_history import _get_optimization_history_info_list
 from optuna.visualization._optimization_history import _get_optimization_history_plot
@@ -312,6 +313,37 @@ def test_get_optimization_history_info_list_with_error_bar(
             None,
         )
     ]
+
+
+@pytest.mark.parametrize(
+    "direction, values, trial_numbers, best_values",
+    [
+        ("minimize", [1.0, float("inf"), 0.5], [0, 2], [1.0, 0.5]),
+        ("maximize", [1.0, float("-inf"), 2.0], [0, 2], [1.0, 2.0]),
+        # The best value is -inf from the first trial on.
+        ("minimize", [float("-inf"), 3.0, 1.0], [1, 2], [float("nan"), float("nan")]),
+    ],
+)
+def test_get_optimization_history_info_list_with_error_bar_and_inf(
+    direction: Literal["minimize", "maximize"],
+    values: list[float],
+    trial_numbers: list[int],
+    best_values: list[float],
+) -> None:
+    study = create_study(direction=direction)
+    for value in values:
+        study.add_trial(create_trial(value=value))
+    info_list = _get_optimization_history_info_list(
+        study, target=None, target_name="Objective Value", error_bar=True
+    )
+
+    # The trial with the infinite value is omitted from the values and from the best values.
+    assert len(info_list) == 1
+    info = info_list[0]
+    assert info.trial_numbers == trial_numbers
+    assert info.values_info.values == [values[i] for i in trial_numbers]
+    assert info.best_values_info is not None
+    assert info.best_values_info.values == pytest.approx(best_values, nan_ok=True)
 
 
 @pytest.mark.parametrize("direction", ["minimize", "maximize"])

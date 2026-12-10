@@ -134,7 +134,9 @@ def _get_optimization_history_info_list(
     all_trial_numbers = [number for info in info_list for number in info.trial_numbers]
     max_num_trial = max(all_trial_numbers) + 1
 
-    def _aggregate(label_name: str, use_best_value: bool) -> tuple[list[int], _ValuesInfo]:
+    def _aggregate(
+        label_name: str, use_best_value: bool, kept: set[int] | None = None
+    ) -> tuple[list[int], _ValuesInfo]:
         # Calculate mean and std of values for each trial number.
         values: list[list[float]] = [[] for _ in range(max_num_trial)]
         states: list[list[_ValueState]] = [[] for _ in range(max_num_trial)]
@@ -160,11 +162,14 @@ def _get_optimization_history_info_list(
         value_means: list[float] = []
         value_stds: list[float] = []
         for i in range(max_num_trial):
-            if len(states[i]) > 0 and _ValueState.Feasible in states[i] and len(values[i]) > 0:
+            # The best values are aggregated at the trial numbers kept for the values.
+            keep = len(values[i]) > 0 if kept is None else i in kept
+            if len(states[i]) > 0 and _ValueState.Feasible in states[i] and keep:
                 value_states.append(_ValueState.Feasible)
                 trial_numbers_union.append(i)
-                value_means.append(np.mean(values[i]).item())
-                value_stds.append(np.std(values[i]).item())
+                # The best values can all be non-finite at a kept trial number.
+                value_means.append(np.mean(values[i]).item() if values[i] else float("nan"))
+                value_stds.append(np.std(values[i]).item() if values[i] else float("nan"))
             elif len(states[i]) > 0 and _ValueState.Feasible in states[i]:
                 # All feasible values were non-finite. Omit this trial number
                 # rather than treating it as infeasible.
@@ -176,7 +181,7 @@ def _get_optimization_history_info_list(
     eb_trial_numbers, eb_values_info = _aggregate(target_name, False)
     eb_best_values_info: _ValuesInfo | None = None
     if target is None:
-        _, eb_best_values_info = _aggregate("Best Value", True)
+        _, eb_best_values_info = _aggregate("Best Value", True, set(eb_trial_numbers))
     return [_OptimizationHistoryInfo(eb_trial_numbers, eb_values_info, eb_best_values_info)]
 
 
